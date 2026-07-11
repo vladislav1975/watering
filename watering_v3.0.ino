@@ -46,6 +46,7 @@ int manualWaterTime = 3;       // Время ручного полива (3 се
 int calibDry = 600;            // Сырое значение для сухого датчика
 int calibWet = 300;            // Сырое значение для мокрого датчика
 int backlightTimeout = 30;     // Экран гаснет через 30 секунд бездействия
+float filteredRaw = 500.0;     // Хранит сглаженное сырое значение датчика
 
 // ============================================================================
 //   КОНЕЧНЫЙ АВТОМАТ (ДИСПЕТЧЕР РЕЖИМОВ ЭКРАНА)
@@ -105,6 +106,8 @@ void setup() {
     EEPROM.get(EEPROM_ADDR_CALIB_WET, calibWet);
     EEPROM.get(EEPROM_ADDR_BACKLIGHT, backlightTimeout);
   }
+
+  filteredRaw = analogRead(MOISTURE_PIN);
 }
 
 // ============================================================================
@@ -182,19 +185,19 @@ void checkBacklightTimeout() {
 }
 
 // ============================================================================
-//   РАСЧЕТ ВЛАЖНОСТИ ПОЧВЫ В ПРОЦЕНТАХ (С УСРЕДНЕНИЕМ ШУМА)
+//   РАСЧЕТ ВЛАЖНОСТИ ПОЧВЫ С БЫСТРЫМ И ПЛАВНЫМ ФИЛЬТРОМ (БЕЗ DELAY)
 // ============================================================================
 int getMoisturePercent() {
-  long rawSum = 0;
-  const int NUM_READINGS = 10; // Сколько раз читаем датчик для усреднения
+  int currentRaw = analogRead(MOISTURE_PIN); // Мгновенный замер (очень быстрый)
+  
+  // Коэффициент фильтрации (0.05 = сильное сглаживание, 1.0 = без фильтра)
+  float k = 0.05; 
+  
+  // Формула экспоненциального сглаживания
+  filteredRaw = (currentRaw * k) + (filteredRaw * (1.0 - k));
 
-  for (int i = 0; i < NUM_READINGS; i++) {
-    rawSum += analogRead(MOISTURE_PIN); 
-    delay(5); // Маленькая пауза для стабилизации АЦП между замерами
-  }
-
-  int rawAverage = rawSum / NUM_READINGS; // Получаем чистое среднее значение
-  int percent = map(rawAverage, calibDry, calibWet, 0, 100);
+  // Переводим отфильтрованное сырое значение в проценты
+  int percent = map((int)filteredRaw, calibDry, calibWet, 0, 100);
   return constrain(percent, 0, 100);
 }
 
