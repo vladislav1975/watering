@@ -20,7 +20,7 @@ const int ENC_SW_PIN  = 9;      // Пин кнопки SW энкодера (бы
 // ============================================================================
 //   ИНИЦИАЛИЗАЦИЯ ОБЪЕКТОВ (СОЗДАЕМ ЭКРАН И ЭНКОДЕР)
 // ============================================================================
-LiquidCrystal_I2C lcd(0x27, 16, 2);
+LiquidCrystal_I2C lcd(0x3F, 16, 2);
 
 // Создаем объект энкодера и называем его "rotary".
 SimpleRotary rotary(ENC_CLK_PIN, ENC_DT_PIN, ENC_SW_PIN);
@@ -182,11 +182,19 @@ void checkBacklightTimeout() {
 }
 
 // ============================================================================
-//   РАСЧЕТ ВЛАЖНОСТИ ПОЧВЫ В ПРОЦЕНТАХ
+//   РАСЧЕТ ВЛАЖНОСТИ ПОЧВЫ В ПРОЦЕНТАХ (С УСРЕДНЕНИЕМ ШУМА)
 // ============================================================================
 int getMoisturePercent() {
-  int raw = analogRead(MOISTURE_PIN); 
-  int percent = map(raw, calibDry, calibWet, 0, 100);
+  long rawSum = 0;
+  const int NUM_READINGS = 10; // Сколько раз читаем датчик для усреднения
+
+  for (int i = 0; i < NUM_READINGS; i++) {
+    rawSum += analogRead(MOISTURE_PIN); 
+    delay(5); // Маленькая пауза для стабилизации АЦП между замерами
+  }
+
+  int rawAverage = rawSum / NUM_READINGS; // Получаем чистое среднее значение
+  int percent = map(rawAverage, calibDry, calibWet, 0, 100);
   return constrain(percent, 0, 100);
 }
 
@@ -314,13 +322,14 @@ void handleMenu(byte rotation, byte click) {
       lcd.clear();                     
     } 
     else if (currentMenuItem == 7) { 
+      EEPROM.write(EEPROM_INIT_FLAG_ADDR, EEPROM_INIT_FLAG); 
       EEPROM.put(EEPROM_ADDR_MOISTURE, targetMoisture);
       EEPROM.put(EEPROM_ADDR_PUMP_TIME, maxPumpTime);
       EEPROM.put(EEPROM_ADDR_MANUAL_TIME, manualWaterTime);
       EEPROM.put(EEPROM_ADDR_CALIB_DRY, calibDry);
       EEPROM.put(EEPROM_ADDR_CALIB_WET, calibWet);
       EEPROM.put(EEPROM_ADDR_BACKLIGHT, backlightTimeout);
-      EEPROM.write(EEPROM_INIT_FLAG_ADDR, EEPROM_INIT_FLAG); 
+      
       
       currentState = MAIN_SCREEN;      
       lcd.clear();                     
@@ -360,13 +369,13 @@ void handleMenu(byte rotation, byte click) {
           forceScreenUpdate = false;
           lcd.setCursor(11, 1); 
           
-          if (currentMenuItem == 1) { lcd.print(" "); lcd.print(targetMoisture); lcd.print("%  "); }
-          if (currentMenuItem == 2) { lcd.print(" "); lcd.print(maxPumpTime);     lcd.print("s  "); }
-          if (currentMenuItem == 3) { lcd.print(" "); lcd.print(manualWaterTime);  lcd.print("s  "); }
+          if (currentMenuItem == 1) { lcd.print(" "); lcd.print(targetMoisture); lcd.print("%_ "); }
+          if (currentMenuItem == 2) { lcd.print(" "); lcd.print(maxPumpTime);     lcd.print("s_ "); }
+          if (currentMenuItem == 3) { lcd.print(" "); lcd.print(manualWaterTime);  lcd.print("s_ "); }
           if (currentMenuItem == 6) { 
             lcd.print(" ");
             if (backlightTimeout == 0) lcd.print("ON   ");
-            else { lcd.print(backlightTimeout); lcd.print("s   "); }
+            else { lcd.print(backlightTimeout); lcd.print("s_  "); }
           }
         }
         
