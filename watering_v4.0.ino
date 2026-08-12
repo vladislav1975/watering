@@ -527,6 +527,15 @@ void autoWateringLogic(int currentMoisture) {
       pumpStartTime = now;
       digitalWrite(PUMP_PIN, HIGH);
       forceScreenUpdate = true;
+
+      if (!isBacklightOn) {
+      lcd.backlight();
+      isBacklightOn = true;
+      lastActivity = millis();
+      forceScreenUpdate = true;
+      } else {
+        lastActivity = millis();
+      } 
     }
   } else if (isWatering) {
     if (now - pumpStartTime >= ((unsigned long)maxPumpTime * 1000)) {
