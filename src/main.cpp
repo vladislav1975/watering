@@ -73,6 +73,7 @@ const int EEPROM_ADDR_CALIB_DRY  = 6;
 const int EEPROM_ADDR_CALIB_WET  = 8;
 const int EEPROM_ADDR_BACKLIGHT  = 10;
 const int EEPROM_INIT_FLAG_ADDR  = 12;
+const int EEPROM_ADDR_COOLDOWN   = 13;
 
 const byte EEPROM_INIT_FLAG = 42;
 
@@ -88,9 +89,8 @@ int calibWet        = 300;    // Значение датчика во влажн
 int backlightTimeout = 30;    // Таймаут подсветки, 0 = всегда включена
 int minMoistureForWatering = 10; // Минимальная влажность для полива, %
 
-// В TEST 25.2 cooldown был фиксированным 10 секунд.
-// Оставляем его неизменным, чтобы не менять функциональную логику.
-const unsigned long COOLDOWN_TIME = 10000UL;
+// Время впитывания воды после полива.
+unsigned long COOLDOWN_TIME = 10000UL;
 
 // ============================================================================
 //                         ФИЛЬТРАЦИЯ ДАТЧИКА
@@ -116,16 +116,17 @@ enum State {
 State currentState = MAIN_SCREEN;
 State nextState    = MAIN_SCREEN;
 
-// В меню теперь 8 пунктов:
+// В меню 9 пунктов:
 // 1. Target Moisture
 // 2. Auto Pump Time
-// 3. Manual Water
-// 4. Calibration
-// 5. Backlight
-// 6. Manual Time
-// 7. System Info
-// 8. Save & Exit
-const int TOTAL_MENU_ITEMS = 8;
+// 3. Soaking Time  
+// 4. Manual Water
+// 5. Calibration
+// 6. Backlight
+// 7. Manual Time
+// 8. System Info
+// 9. Save & Exit
+const int TOTAL_MENU_ITEMS = 9;
 int currentMenuItem = 1;
 
 // ============================================================================
@@ -326,6 +327,12 @@ void setup() {
     EEPROM.get(EEPROM_ADDR_CALIB_WET, calibWet);
     EEPROM.get(EEPROM_ADDR_BACKLIGHT, backlightTimeout);
 
+    byte savedCooldown = EEPROM.read(EEPROM_ADDR_COOLDOWN);
+    if (savedCooldown != 255) {
+      int cooldownSeconds = constrain(savedCooldown, 5, 60);
+      COOLDOWN_TIME = (unsigned long)cooldownSeconds * 1000UL;
+    }
+
     // Дополнительная защита от случайно повреждённых значений EEPROM.
     targetMoisture   = constrain(targetMoisture, 0, 100);
     maxPumpTime      = constrain(maxPumpTime, 1, 60);
@@ -462,7 +469,7 @@ void showIntro() {
   lcd.print(F("  HYDRO-SYSTEM  "));
   lcd.setCursor(0, 1);
   lcd.write(byte(5));
-  lcd.print(F("  PLANT CARE  "));
+  lcd.print(F(" DRIP-LAB 48 "));
   lcd.write(byte(5));
   delay(2000);
 
@@ -495,9 +502,9 @@ void showIntro() {
   // --- Кадр с версией ---
   lcd.clear();
   lcd.setCursor(0, 0);
-  lcd.print(F("WATERING STATION"));
+  lcd.print(F("  DRIP-LAB 48  "));
   lcd.setCursor(0, 1);
-  lcd.print(F("TEST 26.0 READY"));
+  lcd.print(F("VER. 26.0 READY"));
   delay(1200);
 
   // --- Автор / год ---
@@ -718,15 +725,21 @@ void handleMenu(byte rotation, byte click) {
         break;
 
       case 3:
+        lcd.print(F("Soaking:  "));
+        lcd.print(COOLDOWN_TIME / 1000);
+        lcd.print(F("s     "));
+        break;
+
+      case 4:
         lcd.print(F("Manual Water"));
         lcd.print(F("     "));
         break;
 
-      case 4:
+      case 5:
         lcd.print(F("Calibrate Sensor"));
         break;
 
-      case 5:
+      case 6:
         lcd.print(F("Backlight: "));
         if (backlightTimeout == 0) {
           lcd.print(F("ON"));
@@ -737,19 +750,19 @@ void handleMenu(byte rotation, byte click) {
         lcd.print(F("    "));
         break;
 
-      case 6:
+      case 7:
         lcd.print(F("Manual Time: "));
         lcd.print(manualWaterTime);
         lcd.print('s');
         lcd.print(F("   "));
         break;
 
-      case 7:
+      case 8:
         lcd.print(F("System Info"));
         lcd.print(F("       "));
         break;
 
-      case 8:
+      case 9:
         lcd.print(F("SAVE & EXIT     "));
         break;
     }
@@ -776,17 +789,17 @@ void handleMenu(byte rotation, byte click) {
       break;
 
     case 3:
+      currentState = EDIT_VALUE;
+      forceScreenUpdate = true;
+      break;
+
+    case 4:
       // Ручной полив стартует сразу после нажатия.
       startManualWatering();
       break;
 
-    case 4:
-      startTransitionTo(CALIB_DRY_STEP);
-      break;
-
     case 5:
-      currentState = EDIT_VALUE;
-      forceScreenUpdate = true;
+      startTransitionTo(CALIB_DRY_STEP);
       break;
 
     case 6:
@@ -795,6 +808,11 @@ void handleMenu(byte rotation, byte click) {
       break;
 
     case 7:
+      currentState = EDIT_VALUE;
+      forceScreenUpdate = true;
+      break;
+
+    case 8:
       lcd.clear();
       lcd.setCursor(0, 0);
       lcd.print(F("WATERING STATION"));
@@ -805,7 +823,7 @@ void handleMenu(byte rotation, byte click) {
       // Информационный экран остаётся на месте до следующего действия.
       break;
 
-    case 8:
+    case 9:
       saveSettings();
       startTransitionTo(MAIN_SCREEN);
       break;
@@ -831,12 +849,17 @@ void handleValueEditing(byte rotation, byte click) {
         maxPumpTime = constrain(maxPumpTime + change, 1, 60);
         break;
 
-      case 5:
+      case 3:
+        // Soaking time: 5..60 s.
+        COOLDOWN_TIME = (unsigned long)constrain((COOLDOWN_TIME / 1000) + change * 5, 5, 60) * 1000UL;
+        break;
+
+      case 6:
         // Подсветка: 0 = всегда включена, далее шаг 5 s.
         backlightTimeout = constrain(backlightTimeout + change * 5, 0, 120);
         break;
 
-      case 6:
+      case 7:
         // Ручной полив: 1..60 s.
         manualWaterTime = constrain(manualWaterTime + change, 1, 60);
         break;
@@ -867,7 +890,13 @@ void handleValueEditing(byte rotation, byte click) {
         lcd.print(F("s      "));
         break;
 
-      case 5:
+      case 3:
+        lcd.print(F("Soaking: "));
+        lcd.print(COOLDOWN_TIME / 1000);
+        lcd.print(F("s     "));
+        break;
+
+      case 6:
         lcd.print(F("Light: "));
         if (backlightTimeout == 0) {
           lcd.print(F("ALWAYS ON"));
@@ -878,7 +907,7 @@ void handleValueEditing(byte rotation, byte click) {
         lcd.print(F("    "));
         break;
 
-      case 6:
+      case 7:
         lcd.print(F("Manual: "));
         lcd.print(manualWaterTime);
         lcd.print(F(" sec     "));
@@ -1032,6 +1061,7 @@ void saveSettings() {
   EEPROM.put(EEPROM_ADDR_CALIB_DRY, calibDry);
   EEPROM.put(EEPROM_ADDR_CALIB_WET, calibWet);
   EEPROM.put(EEPROM_ADDR_BACKLIGHT, backlightTimeout);
+  EEPROM.update(EEPROM_ADDR_COOLDOWN, (byte)(COOLDOWN_TIME / 1000UL));
   EEPROM.update(EEPROM_INIT_FLAG_ADDR, EEPROM_INIT_FLAG);
 }
 
