@@ -86,6 +86,7 @@ int manualWaterTime = 3;      // Время ручного полива, сек�
 int calibDry        = 600;    // Значение датчика в сухом состоянии
 int calibWet        = 300;    // Значение датчика во влажном состоянии
 int backlightTimeout = 30;    // Таймаут подсветки, 0 = всегда включена
+int minMoistureForWatering = 10; // Минимальная влажность для полива, %
 
 // В TEST 25.2 cooldown был фиксированным 10 секунд.
 // Оставляем его неизменным, чтобы не менять функциональную логику.
@@ -1062,7 +1063,8 @@ void autoWateringLogic(int currentMoisture) {
   // Обычное состояние: насос выключен, cooldown отсутствует.
   // --------------------------------------------------------------------------
   if (!isWatering && !isWaitingAfterWater) {
-    if (currentMoisture < targetMoisture) {
+    if (currentMoisture < targetMoisture && currentMoisture > minMoistureForWatering) {
+      Serial.println(("Current moisture: " + String(currentMoisture) + "% < target: " + String(targetMoisture) + "%. Starting pump."));
       isWatering = true;
       pumpStartTime = now;
       animationFrame = 0;
