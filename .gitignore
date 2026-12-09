@@ -1,9 +1,12 @@
-.pio
-.vscode
+# PlatformIO
+.pio/
+
+# VS Code - local configuration and cache
 .vscode/.browse.c_cpp.db*
 .vscode/c_cpp_properties.json
 .vscode/launch.json
-.vscode/ipch
+.vscode/ipch/
+
+# Temporary files
 .DS_Store
 *.swp
-.platformio.ini
