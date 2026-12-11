@@ -88,6 +88,7 @@ int calibDry        = 600;    // Значение датчика в сухом �
 int calibWet        = 300;    // Значение датчика во влажном состоянии
 int backlightTimeout = 30;    // Таймаут подсветки, 0 = всегда включена
 int minMoistureForWatering = 10; // Минимальная влажность для полива, %
+int currentMoisture = 0;   // Текущее значение влажности, %
 
 // Время впитывания воды после полива.
 unsigned long COOLDOWN_TIME = 10000UL;
@@ -97,7 +98,7 @@ unsigned long COOLDOWN_TIME = 10000UL;
 // ============================================================================
 
 float filteredRaw = 500.0;
-const float SENSOR_FILTER_K = 0.05;
+const float SENSOR_FILTER_K = 0.01; // Коэффициент фильтрации EMA (0.0..1.0)
 
 // ============================================================================
 //                         СОСТОЯНИЯ ИНТЕРФЕЙСА
@@ -154,6 +155,9 @@ unsigned long lastUpdate = 0;
 unsigned long animTimer = 0;
 unsigned long mainPageTimer = 0;
 unsigned long introTimer = 0;
+unsigned long lastMoistureRead = 0;
+
+const unsigned long moistureReadInterval = 100UL; // Интервал чтения влажности в миллисекундах
 
 int animStep = 0;
 byte animationFrame = 0;
@@ -341,6 +345,7 @@ void setup() {
   }
 
   filteredRaw = analogRead(MOISTURE_PIN);
+  currentMoisture = getMoisturePercent();
 
   lastActivity = millis();
   mainPageTimer = millis();
@@ -348,6 +353,11 @@ void setup() {
 
   // Watchdog 8 секунд.
   wdt_enable(WDTO_8S);
+
+  Serial.println();
+
+  Serial.println("Current Raw,Filtered Raw,Moisture %,EMA Coefficient");
+
 }
 
 // ============================================================================
@@ -357,6 +367,9 @@ void setup() {
 void loop() {
   // Сбрасываем watchdog в каждом проходе loop.
   wdt_reset();
+
+  unsigned long now = millis();
+
 
   // --------------------------------------------------------------------------
   // Читаем энкодер.
@@ -380,11 +393,10 @@ void loop() {
 
   checkBacklightTimeout();
 
-  // --------------------------------------------------------------------------
-  // Читаем влажность один раз за проход loop.
-  // Это значение используется логикой автоматического полива.
-  // --------------------------------------------------------------------------
-  int currentMoisture = getMoisturePercent();
+  if (now - lastMoistureRead >= moistureReadInterval) {
+    lastMoistureRead = now;
+    currentMoisture = getMoisturePercent();
+  }
 
   // --------------------------------------------------------------------------
   // Автоматический полив работает только на MAIN_SCREEN.
@@ -461,7 +473,7 @@ void showIntro() {
     lcd.write(byte((i & 1) ? 1 : 2));
     lcd.setCursor(15 - i, 1);
     lcd.write(byte((i & 1) ? 2 : 1));
-    delay(120);
+    delay(100);
   }
 
   lcd.clear();
@@ -518,7 +530,7 @@ void showIntro() {
   // --- Финальный кадр ---
   lcd.clear();
   lcd.setCursor(0, 0);
-  lcd.print(F("SYSTEM READY "));
+  lcd.print(F(" SYSTEM READY "));
   lcd.write(byte(7));
   lcd.setCursor(0, 1);
   lcd.write(byte(5));
@@ -647,16 +659,16 @@ void handleMainScreen(byte click) {
     lastUpdate = millis();
     forceScreenUpdate = false;
 
-    int moisture = getMoisturePercent();
+    //int moisture = getMoisturePercent();
 
     if (mainPage == 0) {
       // Первая строка намеренно укладывается ровно в 16 символов.
       // Пример: "M:63% T:55%     "
       lcd.setCursor(0, 0);
       lcd.print(F("M:"));
-      if (moisture < 100) lcd.print(' ');
-      if (moisture < 10) lcd.print(' ');
-      lcd.print(moisture);
+      if (currentMoisture < 100) lcd.print(' ');
+      if (currentMoisture < 10) lcd.print(' ');
+      lcd.print(currentMoisture);
       lcd.print(F("% T:"));
       if (targetMoisture < 100) lcd.print(' ');
       if (targetMoisture < 10) lcd.print(' ');
@@ -666,7 +678,7 @@ void handleMainScreen(byte click) {
 
       lcd.setCursor(0, 1);
       lcd.print(F("SOIL "));
-      int bars = map(moisture, 0, 100, 0, 10);
+      int bars = map(currentMoisture, 0, 100, 0, 10);
       for (byte i = 0; i < 10; i++) {
         if (i < bars) lcd.write(byte(0));
         else lcd.print(' ');
@@ -1070,6 +1082,7 @@ void saveSettings() {
 // ============================================================================
 
 int getMoisturePercent() {
+  
   int currentRaw = analogRead(MOISTURE_PIN);
 
   // Экспоненциальный фильтр. Он сглаживает шум датчика и уменьшает
@@ -1078,6 +1091,15 @@ int getMoisturePercent() {
                 (filteredRaw * (1.0 - SENSOR_FILTER_K));
 
   int percent = map((int)filteredRaw, calibDry, calibWet, 0, 100);
+
+  Serial.print(currentRaw);
+  Serial.print(",");
+
+  Serial.print((int)filteredRaw);
+  Serial.print(",");
+  Serial.print(percent);  
+  Serial.print(",");
+  Serial.println(SENSOR_FILTER_K, 3);  
 
   return constrain(percent, 0, 100);
 }
@@ -1094,7 +1116,7 @@ void autoWateringLogic(int currentMoisture) {
   // --------------------------------------------------------------------------
   if (!isWatering && !isWaitingAfterWater) {
     if (currentMoisture < targetMoisture && currentMoisture > minMoistureForWatering) {
-      Serial.println(("Current moisture: " + String(currentMoisture) + "% < target: " + String(targetMoisture) + "%. Starting pump."));
+     //Serial.println(("Current moisture: " + String(currentMoisture) + "% < target: " + String(targetMoisture) + "%. Starting pump."));
       isWatering = true;
       pumpStartTime = now;
       animationFrame = 0;
